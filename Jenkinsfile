@@ -1,60 +1,47 @@
 pipeline {
     agent any
-
     environment {
-        IMAGE_NAME = "hw-java-app"
+        IMAGE_NAME = "sunny3991684/hw-java-app"
         CONTAINER_NAME = "hw-java-container"
     }
-
     stages {
-        stage('Build') {
+        stage('Checkout') {
             steps {
-                echo "Building Docker image ${IMAGE_NAME}:${BUILD_NUMBER}..."
-                sh """
-                    docker build -t "${IMAGE_NAME}:${BUILD_NUMBER}" -t "${IMAGE_NAME}:latest" .
-                """
+                checkout scm
             }
         }
-
+        stage('Build') {
+            steps {
+                sh "docker build -t ${IMAGE_NAME}:${BUILD_NUMBER} -t ${IMAGE_NAME}:latest ."
+            }
+        }
         stage('Automation Tests') {
             steps {
-                echo 'Running automated verification test on HW...'
                 sh """
-                    OUTPUT=\$(docker run --rm "${IMAGE_NAME}:${BUILD_NUMBER}")
+                    OUTPUT=\$(docker run --rm ${IMAGE_NAME}:${BUILD_NUMBER})
                     echo "Program output: \$OUTPUT"
                     echo "\$OUTPUT" | grep -q "Hello, World - for jenkins- for example-333"
                 """
             }
         }
-
-        stage('Code Quality') {
+        stage('Push to Docker Hub') {
             steps {
-                echo 'Verifying build-stage strict compiler lint check...'
-                sh """
-                    docker image inspect "${IMAGE_NAME}:${BUILD_NUMBER}" >/dev/null
-                    echo "Strict javac -Xlint:all -Werror passed during Docker image build."
-            """
+                withCredentials([usernamePassword(credentialsId: 'dockerhub-creds', usernameVariable: 'DOCKER_USER', passwordVariable: 'DOCKER_PASS')]) {
+                    sh '''
+                        echo "$DOCKER_PASS" | docker login -u "$DOCKER_USER" --password-stdin
+                        docker push "${IMAGE_NAME}:${BUILD_NUMBER}"
+                        docker push "${IMAGE_NAME}:latest"
+                    '''
+                }
             }
         }
-        stage('Deploy to Local Docker') {
+        stage('Deploy') {
             steps {
-                echo "Deploying ${IMAGE_NAME}:${BUILD_NUMBER} to local Docker container..."
                 sh """
-                    docker rm -f "${CONTAINER_NAME}" 2>/dev/null || true
-                    docker run -d \
-                        --name "${CONTAINER_NAME}" \
-                        "${IMAGE_NAME}:${BUILD_NUMBER}"
+                    docker rm -f ${CONTAINER_NAME} 2>/dev/null || true
+                    docker run -d --name ${CONTAINER_NAME} --restart unless-stopped ${IMAGE_NAME}:latest
                 """
             }
-        }
-    }
-
-    post {
-        success {
-            echo "Pipeline succeeded. Inspect logs with: docker logs ${CONTAINER_NAME}"
-        }
-        failure {
-            echo "Pipeline failed. Check Jenkins console output for details."
         }
     }
 }
